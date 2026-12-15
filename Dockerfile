@@ -1,0 +1,36 @@
+# ---------- Base ----------
+FROM node:24-alpine AS base
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+
+# ---------- Dépendances ----------
+FROM base AS deps
+COPY package.json package-lock.json ./
+RUN npm ci
+
+# ---------- Dev (hot reload, utilisé par docker-compose) ----------
+FROM deps AS dev
+ENV NODE_ENV=development
+COPY . .
+EXPOSE 3000
+CMD ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
+
+# ---------- Build ----------
+FROM deps AS build
+# Les variables NEXT_PUBLIC_* sont figées dans le JS au moment du build
+ARG NEXT_PUBLIC_API_URL=http://localhost:4000/api
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+COPY . .
+RUN npm run build
+
+# ---------- Prod ----------
+FROM base AS prod
+ENV NODE_ENV=production
+ENV HOSTNAME=0.0.0.0
+ENV PORT=3000
+COPY --from=build --chown=node:node /app/public ./public
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
+USER node
+EXPOSE 3000
+CMD ["node", "server.js"]
