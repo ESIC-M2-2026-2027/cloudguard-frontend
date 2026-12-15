@@ -1,36 +1,70 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# cloudguard-frontend
 
-## Getting Started
+Interface web du projet **CloudGuard** : Next.js (React, TypeScript, App Router, Tailwind),
+dans Docker.
 
-First, run the development server:
+> L'API est dans le dépôt [`cloudguard-backend`](../cloudguard-backend).
+> Lancez-la d'abord : le frontend l'appelle sur http://localhost:4000/api.
+
+| Service  | URL locale            |
+|----------|-----------------------|
+| Frontend | http://localhost:3000 |
+
+## Prérequis
+
+**Docker Desktop** et **git**. Pas besoin d'installer Node.
+
+## Démarrer (développement)
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+git clone <url-du-depot>
+cd cloudguard-frontend
+cp .env.example .env
+docker compose up --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Le code est monté dans le conteneur : toute modification dans `src/` est rechargée
+automatiquement.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Commandes utiles
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+docker compose up -d                  # lancer en arrière-plan
+docker compose logs -f frontend       # logs
+docker compose down                   # arrêter
+docker compose exec frontend npm run lint
+```
 
-## Learn More
+Ajouter une dépendance :
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+docker compose exec frontend npm install <paquet>
+docker compose up --build -d frontend
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Toujours committer le `package-lock.json`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Variables d'environnement
 
-## Deploy on Vercel
+Elles sont dans `.env` (**non versionné**), copié depuis `.env.example`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+| Variable              | Rôle                                                        |
+|-----------------------|-------------------------------------------------------------|
+| `FRONTEND_PORT`       | port du frontend sur la machine                             |
+| `NEXT_PUBLIC_API_URL` | URL de l'API pour le navigateur (**publique**, figée au build) |
+| `API_URL_INTERNAL`    | URL de l'API pour le serveur Next (Server Components)       |
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Ne mettez jamais de secret dans une variable `NEXT_PUBLIC_*` : elle est envoyée au navigateur.
+
+## Production
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+```
+
+Image multi-étapes, utilisateur non-root, Next en mode `standalone`.
+
+## Contribuer
+
+Voir [CONTRIBUTING.md](CONTRIBUTING.md) : branches `feature/*`, Pull Request obligatoire
+vers `main`, convention de commits (`feat:`, `fix:`, `docs:`...).
