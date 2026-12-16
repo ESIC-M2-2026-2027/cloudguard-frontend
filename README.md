@@ -41,7 +41,9 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Ouvrir http://localhost:3000.
+Ouvrir http://localhost:3000 : la carte **État de l'API** appelle `GET /api/health` du backend
+depuis le navigateur et affiche « En ligne » avec la version de l'API. « Injoignable » signifie
+que le backend n'est pas lancé, ou que `CORS_ORIGIN` côté backend ne correspond pas à l'URL du frontend.
 
 Pas de clé SSH ? Cloner en HTTPS :
 `git clone https://github.com/ESIC-M2-2026-2027/cloudguard-frontend.git`
