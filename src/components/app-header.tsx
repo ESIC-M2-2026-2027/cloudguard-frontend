@@ -1,0 +1,73 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { ApiStatus } from "@/components/api-status";
+import { useSession } from "@/components/session-provider";
+import { logout, ROLE_LABELS } from "@/lib/api";
+
+const LINKS = [
+  { href: "/incidents", label: "Incidents" },
+  { href: "/incidents/nouveau", label: "Déclarer un incident" },
+];
+
+/** En-tête des pages connectées : navigation, utilisateur, état de l'API, déconnexion. */
+export function AppHeader() {
+  const { profil } = useSession();
+  const pathname = usePathname();
+  const router = useRouter();
+
+  const onLogout = async () => {
+    await logout().catch(() => {});
+    router.replace("/login");
+  };
+
+  return (
+    <header className="border-b border-black/[.08] bg-white dark:border-white/[.145] dark:bg-black">
+      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-8 gap-y-3 px-6 py-4">
+        <Link href="/incidents" className="text-lg font-semibold tracking-tight">
+          CloudGuard
+        </Link>
+
+        <nav className="flex gap-1 text-sm">
+          {LINKS.map(({ href, label }) => {
+            const active = pathname === href;
+            return (
+              <Link
+                key={href}
+                href={href}
+                aria-current={active ? "page" : undefined}
+                className={`rounded-full px-3 py-1.5 font-medium transition-colors ${
+                  active
+                    ? "bg-foreground text-background"
+                    : "text-zinc-600 hover:bg-black/[.04] dark:text-zinc-400 dark:hover:bg-white/[.06]"
+                }`}
+              >
+                {label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="ml-auto flex items-center gap-4 text-sm">
+          <ApiStatus />
+          {profil && (
+            <span className="text-right leading-tight">
+              <span className="block font-medium">
+                {profil.prenom} {profil.nom}
+              </span>
+              <span className="block text-xs text-zinc-500">{ROLE_LABELS[profil.role]}</span>
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onLogout}
+            className="rounded-full border border-black/[.15] px-3 py-1.5 font-medium transition-colors hover:bg-black/[.04] dark:border-white/[.2] dark:hover:bg-white/[.06]"
+          >
+            Se déconnecter
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

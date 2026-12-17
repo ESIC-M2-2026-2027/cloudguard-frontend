@@ -16,7 +16,7 @@ export default function LoginPage() {
     const controller = new AbortController();
     fetchMe(controller.signal)
       .then((profil) => {
-        if (profil) router.replace("/");
+        if (profil) router.replace("/incidents");
       })
       .catch(() => {});
     return () => controller.abort();
@@ -28,7 +28,7 @@ export default function LoginPage() {
     setPending(true);
     try {
       await login(email, password);
-      router.replace("/");
+      router.replace("/incidents");
     } catch (e) {
       setError(
         e instanceof ApiError
