@@ -24,3 +24,77 @@ export async function fetchHealth(signal?: AbortSignal): Promise<HealthStatus> {
   }
   return (await response.json()) as HealthStatus;
 }
+
+// --- Authentification (TP1-07) ---
+// La session est un cookie HttpOnly posé par l'API : le code du frontend ne le lit jamais.
+// `credentials: "include"` demande au navigateur de l'envoyer avec chaque appel à l'API.
+
+export type Role = "ADMIN" | "TECHNICIAN" | "SUPERVISOR";
+
+export type Profil = {
+  id: number;
+  nom: string;
+  prenom: string;
+  email: string;
+  role: Role;
+};
+
+/** Erreur renvoyée par l'API, avec son message (déjà générique côté backend). */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function apiError(response: Response): Promise<ApiError> {
+  const body = (await response.json().catch(() => null)) as {
+    message?: unknown;
+  } | null;
+  const message =
+    typeof body?.message === "string"
+      ? body.message
+      : `Réponse inattendue de l'API (HTTP ${response.status})`;
+  return new ApiError(response.status, message);
+}
+
+/** POST /auth/login : l'API pose le cookie de session et renvoie le profil. */
+export async function login(email: string, password: string): Promise<Profil> {
+  const response = await fetch(`${API_URL}/auth/login`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!response.ok) throw await apiError(response);
+  return (await response.json()) as Profil;
+}
+
+/** GET /auth/me : profil de l'utilisateur connecté, ou null si pas de session (401). */
+export async function fetchMe(signal?: AbortSignal): Promise<Profil | null> {
+  const response = await fetch(`${API_URL}/auth/me`, {
+    credentials: "include",
+    cache: "no-store",
+    signal,
+  });
+  if (response.status === 401) return null;
+  if (!response.ok) throw await apiError(response);
+  return (await response.json()) as Profil;
+}
+
+/** POST /auth/logout : l'API efface le cookie de session. */
+export async function logout(): Promise<void> {
+  const response = await fetch(`${API_URL}/auth/logout`, {
+    method: "POST",
+    credentials: "include",
+  });
+  if (!response.ok) throw await apiError(response);
+}
+
+export const ROLE_LABELS: Record<Role, string> = {
+  ADMIN: "Administrateur",
+  TECHNICIAN: "Technicien",
+  SUPERVISOR: "Superviseur",
+};

@@ -1,4 +1,5 @@
 import { ApiStatus } from "@/components/api-status";
+import { SessionCard } from "@/components/session-card";
 
 export default function Home() {
   return (
@@ -9,9 +10,10 @@ export default function Home() {
             CloudGuard
           </h1>
           <p className="text-zinc-600 dark:text-zinc-400">
-            Liaison entre le frontend et l&apos;API.
+            Suivi des incidents des services cloud.
           </p>
         </header>
+        <SessionCard />
         <ApiStatus />
       </main>
     </div>
