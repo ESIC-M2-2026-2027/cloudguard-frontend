@@ -10,7 +10,6 @@ RUN npm ci
 
 # ---------- Dev (hot reload, utilisé par docker-compose) ----------
 FROM deps AS dev
-ENV NODE_ENV=development
 COPY . .
 EXPOSE 3000
 CMD ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
