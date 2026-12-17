@@ -41,9 +41,21 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Ouvrir http://localhost:3000 : la carte **État de l'API** appelle `GET /api/health` du backend
-depuis le navigateur et affiche « En ligne » avec la version de l'API. « Injoignable » signifie
-que le backend n'est pas lancé, ou que `CORS_ORIGIN` côté backend ne correspond pas à l'URL du frontend.
+Ouvrir http://localhost:3000 : sans session, l'application redirige vers **/login**. Se connecter
+avec un compte de test du backend (`admin@cloudguard.test`, `technicien@cloudguard.test` ou
+`superviseur@cloudguard.test`, mot de passe = `SEED_PASSWORD` du backend, voir son README).
+
+La page d'accueil affiche alors :
+
+- **Mon profil** : nom, email et rôle renvoyés par `GET /api/auth/me`, et un bouton
+  « Se déconnecter » ;
+- **État de l'API** : `GET /api/health`, « En ligne » avec la version de l'API. « Injoignable »
+  signifie que le backend n'est pas lancé, ou que `CORS_ORIGIN` côté backend ne correspond pas
+  à l'URL du frontend.
+
+La session est un cookie `HttpOnly` posé par l'API : le code du frontend ne le lit et ne le
+stocke jamais (ni `localStorage`, ni `sessionStorage`). Les appels à l'API passent
+`credentials: "include"` pour que le navigateur l'envoie (voir `src/lib/api.ts`).
 
 Pas de clé SSH ? Cloner en HTTPS :
 `git clone https://github.com/ESIC-M2-2026-2027/cloudguard-frontend.git`
@@ -58,7 +70,15 @@ automatiquement.
 docker compose up -d                  # lancer en arrière-plan
 docker compose logs -f frontend       # logs
 docker compose down                   # arrêter
-docker compose exec frontend npm run lint
+```
+
+## Vérifications
+
+Pas encore de tests automatisés côté frontend. Avant chaque Pull Request, lancer le lint et la
+vérification des types :
+
+```bash
+docker compose exec frontend sh -c "npm run lint && npx tsc --noEmit"
 ```
 
 Ajouter une dépendance :
