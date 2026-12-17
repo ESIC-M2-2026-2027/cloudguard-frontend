@@ -45,13 +45,19 @@ Ouvrir http://localhost:3000 : sans session, l'application redirige vers **/logi
 avec un compte de test du backend (`admin@cloudguard.test`, `technicien@cloudguard.test` ou
 `superviseur@cloudguard.test`, mot de passe = `SEED_PASSWORD` du backend, voir son README).
 
-La page d'accueil affiche alors :
+| Page | Rôle |
+|------|------|
+| `/login` | connexion (`POST /api/auth/login`) |
+| `/incidents` | liste des incidents (`GET /api/incidents`), filtres statut / priorité / service gardés dans l'URL |
+| `/incidents/nouveau` | formulaire de déclaration (`GET /api/services` pour la liste des services, `POST /api/incidents`) |
 
-- **Mon profil** : nom, email et rôle renvoyés par `GET /api/auth/me`, et un bouton
-  « Se déconnecter » ;
-- **État de l'API** : `GET /api/health`, « En ligne » avec la version de l'API. « Injoignable »
-  signifie que le backend n'est pas lancé, ou que `CORS_ORIGIN` côté backend ne correspond pas
-  à l'URL du frontend.
+L'en-tête des pages connectées affiche la navigation, l'utilisateur et son rôle (`GET /api/auth/me`),
+le bouton « Se déconnecter », et une pastille **« API en ligne · v… »** (`GET /api/health`,
+rafraîchie toutes les 30 s ; le détail est dans l'infobulle). « API injoignable » signifie que
+le backend n'est pas lancé, ou que `CORS_ORIGIN` côté backend ne correspond pas à l'URL du frontend.
+
+Toutes les données viennent de l'API : aucune réponse n'est simulée. Si la session expire,
+l'application renvoie vers `/login`.
 
 La session est un cookie `HttpOnly` posé par l'API : le code du frontend ne le lit et ne le
 stocke jamais (ni `localStorage`, ni `sessionStorage`). Les appels à l'API passent
@@ -79,6 +85,13 @@ vérification des types :
 
 ```bash
 docker compose exec frontend sh -c "npm run lint && npx tsc --noEmit"
+```
+
+Vérifier aussi que le build de production passe (dans un conteneur à part, pour ne pas
+perturber le serveur de dev) :
+
+```bash
+docker compose run --rm --no-deps -e NODE_ENV=production frontend npm run build
 ```
 
 Ajouter une dépendance :
