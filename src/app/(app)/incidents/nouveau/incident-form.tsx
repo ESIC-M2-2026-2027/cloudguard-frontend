@@ -7,6 +7,7 @@ import { useSession } from "@/components/session-provider";
 import {
   createIncident,
   fetchServices,
+  peutDeclarer,
   PRIORITE_LABELS,
   PRIORITES,
   ValidationError,
@@ -26,7 +27,7 @@ const ONE_LINE = `${INPUT} h-10`;
 
 /** UC3 · Déclarer un incident. Le statut (OPEN) et le déclarant sont fixés par l'API. */
 export function IncidentForm() {
-  const { handleApiError } = useSession();
+  const { profil, handleApiError } = useSession();
   const router = useRouter();
 
   const [services, setServices] = useState<Service[] | null>(null);
@@ -88,6 +89,24 @@ export function IncidentForm() {
       setPending(false);
     }
   };
+
+  // Page ouverte par son URL : l'API refuserait la création (403), on l'explique d'emblée.
+  if (profil && !peutDeclarer(profil.role)) {
+    return (
+      <>
+        <h1 className="text-2xl font-semibold tracking-tight">Déclarer un incident</h1>
+        <p
+          role="alert"
+          className="max-w-2xl rounded-lg bg-amber-100 px-3 py-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+        >
+          En tant que superviseur, vous consultez les incidents sans en déclarer.{" "}
+          <Link href="/incidents" className="font-medium underline underline-offset-4">
+            Retour aux incidents
+          </Link>
+        </p>
+      </>
+    );
+  }
 
   return (
     <>

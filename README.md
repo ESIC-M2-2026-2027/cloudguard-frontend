@@ -42,14 +42,16 @@ docker compose up --build
 ```
 
 Ouvrir http://localhost:3000 : sans session, l'application redirige vers **/login**. Se connecter
-avec un compte de test du backend (`admin@cloudguard.test`, `technicien@cloudguard.test` ou
-`superviseur@cloudguard.test`, mot de passe = `SEED_PASSWORD` du backend, voir son README).
+avec un compte de test du backend (`admin@cloudguard.test`, `technicien@cloudguard.test`,
+`technicien2@cloudguard.test` ou `superviseur@cloudguard.test`, mot de passe = `SEED_PASSWORD`
+du backend, voir son README).
 
 | Page | Rôle |
 |------|------|
 | `/login` | connexion (`POST /api/auth/login`) |
 | `/incidents` | liste des incidents (`GET /api/incidents`), filtres statut / priorité / service gardés dans l'URL |
-| `/incidents/nouveau` | formulaire de déclaration (`GET /api/services` pour la liste des services, `POST /api/incidents`) |
+| `/incidents/nouveau` | formulaire de déclaration (`GET /api/services` pour la liste des services, `POST /api/incidents`). Réservé à ADMIN et TECHNICIAN : le lien est masqué pour le SUPERVISOR (matrice des droits du backend) |
+| `/incidents/[id]` | fiche incident (`GET /api/incidents/:id`) : détails, historique, et boutons selon le rôle (`PATCH /api/incidents/:id`, `GET /api/techniciens` pour l'affectation). Les boutons affichés viennent du champ `actions` calculé par l'API, qui refuse de toute façon (403) ce que le rôle ne permet pas |
 
 L'en-tête des pages connectées affiche la navigation, l'utilisateur et son rôle (`GET /api/auth/me`),
 le bouton « Se déconnecter », et une pastille **« API en ligne · v… »** (`GET /api/health`,
