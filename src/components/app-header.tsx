@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { Suspense } from "react";
 import { ApiStatus } from "@/components/api-status";
 import { useSession } from "@/components/session-provider";
-import { logout, ROLE_LABELS } from "@/lib/api";
+import { logout, peutDeclarer, ROLE_LABELS } from "@/lib/api";
 
 const LINKS = [
   { href: "/incidents", label: "Incidents" },
@@ -14,8 +15,11 @@ const LINKS = [
 /** En-tête des pages connectées : navigation, utilisateur, état de l'API, déconnexion. */
 export function AppHeader() {
   const { profil } = useSession();
-  const pathname = usePathname();
   const router = useRouter();
+  // Le superviseur ne déclare pas d'incident (matrice des droits) : lien masqué.
+  const links = LINKS.filter(
+    ({ href }) => href !== "/incidents/nouveau" || !profil || peutDeclarer(profil.role),
+  );
 
   const onLogout = async () => {
     await logout().catch(() => {});
@@ -29,25 +33,11 @@ export function AppHeader() {
           CloudGuard
         </Link>
 
-        <nav className="flex gap-1 text-sm">
-          {LINKS.map(({ href, label }) => {
-            const active = pathname === href;
-            return (
-              <Link
-                key={href}
-                href={href}
-                aria-current={active ? "page" : undefined}
-                className={`rounded-full px-3 py-1.5 font-medium transition-colors ${
-                  active
-                    ? "bg-foreground text-background"
-                    : "text-zinc-600 hover:bg-black/[.04] dark:text-zinc-400 dark:hover:bg-white/[.06]"
-                }`}
-              >
-                {label}
-              </Link>
-            );
-          })}
-        </nav>
+        {/* Sur /incidents/[id], l'URL n'est connue qu'à la requête : usePathname() doit être
+            sous <Suspense> (Cache Components). Repli : les mêmes liens, sans l'état actif. */}
+        <Suspense fallback={<NavLinks links={links} pathname={null} />}>
+          <ActiveNavLinks links={links} />
+        </Suspense>
 
         <div className="ml-auto flex items-center gap-4 text-sm">
           <ApiStatus />
@@ -69,5 +59,35 @@ export function AppHeader() {
         </div>
       </div>
     </header>
+  );
+}
+
+type NavLink = (typeof LINKS)[number];
+
+function ActiveNavLinks({ links }: { links: NavLink[] }) {
+  return <NavLinks links={links} pathname={usePathname()} />;
+}
+
+function NavLinks({ links, pathname }: { links: NavLink[]; pathname: string | null }) {
+  return (
+    <nav className="flex gap-1 text-sm">
+      {links.map(({ href, label }) => {
+        const active = pathname === href;
+        return (
+          <Link
+            key={href}
+            href={href}
+            aria-current={active ? "page" : undefined}
+            className={`rounded-full px-3 py-1.5 font-medium transition-colors ${
+              active
+                ? "bg-foreground text-background"
+                : "text-zinc-600 hover:bg-black/[.04] dark:text-zinc-400 dark:hover:bg-white/[.06]"
+            }`}
+          >
+            {label}
+          </Link>
+        );
+      })}
+    </nav>
   );
 }

@@ -93,6 +93,12 @@ export async function logout(): Promise<void> {
   if (!response.ok) throw await apiError(response);
 }
 
+/**
+ * Rôles qui peuvent déclarer un incident (docs/matrice-droits.md du backend : pas le
+ * SUPERVISOR). Sert à masquer le lien ; l'API refuse de toute façon (403).
+ */
+export const peutDeclarer = (role: Role) => role !== "SUPERVISOR";
+
 export const ROLE_LABELS: Record<Role, string> = {
   ADMIN: "Administrateur",
   TECHNICIAN: "Technicien",
@@ -207,4 +213,56 @@ export function createIncident(incident: NewIncident): Promise<Incident> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(incident),
   });
+}
+
+// --- Fiche incident et modification selon le rôle (TP2-02) ---
+
+export type HistoriqueEntry = {
+  id: number;
+  /** CREATION, AFFECTATION, CHANGEMENT_PRIORITE ou CHANGEMENT_STATUT. */
+  action: string;
+  ancienneValeur: string | null;
+  nouvelleValeur: string | null;
+  date: string;
+  changePar: Personne;
+};
+
+/** Ce que l'utilisateur connecté a le droit de faire : calculé par l'API, selon son rôle. */
+export type ActionsPermises = {
+  statutsSuivants: Statut[];
+  peutAffecter: boolean;
+  peutChangerPriorite: boolean;
+};
+
+export type IncidentDetail = Incident & {
+  historique: HistoriqueEntry[];
+  actions: ActionsPermises;
+};
+
+/** Champs absents = inchangés ; `assigned_to: null` retire l'affectation (noms de la matrice des droits). */
+export type IncidentPatch = {
+  statut?: Statut;
+  priorite?: Priorite;
+  assigned_to?: number | null;
+};
+
+export type Technicien = Personne;
+
+/** GET /incidents/:id : fiche, historique et actions permises (404 si inconnu). */
+export function fetchIncident(id: number, signal?: AbortSignal): Promise<IncidentDetail> {
+  return request<IncidentDetail>(`/incidents/${id}`, { signal });
+}
+
+/** PATCH /incidents/:id : 403 si le rôle ne le permet pas, 400 si la transition est refusée. */
+export function updateIncident(id: number, patch: IncidentPatch): Promise<IncidentDetail> {
+  return request<IncidentDetail>(`/incidents/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+/** GET /techniciens : techniciens pour le menu d'affectation (ADMIN uniquement). */
+export function fetchTechniciens(signal?: AbortSignal): Promise<Technicien[]> {
+  return request<Technicien[]>("/techniciens", { signal });
 }

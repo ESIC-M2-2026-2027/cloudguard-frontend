@@ -8,6 +8,7 @@ import { useSession } from "@/components/session-provider";
 import {
   fetchIncidents,
   fetchServices,
+  peutDeclarer,
   PRIORITE_LABELS,
   PRIORITES,
   STATUT_LABELS,
@@ -41,7 +42,7 @@ const SELECT =
 
 /** UC4 · Liste des incidents. Les filtres sont gardés dans l'URL (?statut=&priorite=&serviceId=). */
 export function IncidentsList() {
-  const { handleApiError } = useSession();
+  const { profil, handleApiError } = useSession();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -102,12 +103,14 @@ export function IncidentsList() {
               : "Incidents déclarés sur les services surveillés."}
           </p>
         </div>
-        <Link
-          href="/incidents/nouveau"
-          className="rounded-full bg-foreground px-4 py-2 text-sm font-medium text-background transition-opacity hover:opacity-80"
-        >
-          Déclarer un incident
-        </Link>
+        {(!profil || peutDeclarer(profil.role)) && (
+          <Link
+            href="/incidents/nouveau"
+            className="rounded-full bg-foreground px-4 py-2 text-sm font-medium text-background transition-opacity hover:opacity-80"
+          >
+            Déclarer un incident
+          </Link>
+        )}
       </div>
 
       {creeId && (
@@ -115,7 +118,10 @@ export function IncidentsList() {
           role="status"
           className="rounded-lg bg-emerald-100 px-3 py-3 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
         >
-          Incident n°{creeId} déclaré.
+          Incident n°{creeId} déclaré.{" "}
+          <Link href={`/incidents/${creeId}`} className="font-medium underline underline-offset-4">
+            Voir la fiche
+          </Link>
         </p>
       )}
 
@@ -197,6 +203,7 @@ export function IncidentsList() {
                 <th className="px-3 py-3 font-medium">Service</th>
                 <th className="px-3 py-3 font-medium">Priorité</th>
                 <th className="px-3 py-3 font-medium">Statut</th>
+                <th className="px-3 py-3 font-medium">Affecté à</th>
                 <th className="px-3 py-3 font-medium">Déclaré par</th>
                 <th className="px-3 py-3 font-medium">Date</th>
               </tr>
@@ -211,7 +218,12 @@ export function IncidentsList() {
                 >
                   <td className="px-3 py-3 font-mono text-xs text-zinc-500">{incident.id}</td>
                   <td className="px-3 py-3">
-                    <span className="block font-medium">{incident.titre}</span>
+                    <Link
+                      href={`/incidents/${incident.id}`}
+                      className="block font-medium underline-offset-4 hover:underline"
+                    >
+                      {incident.titre}
+                    </Link>
                     <span className="block max-w-64 truncate text-xs text-zinc-500">
                       {incident.description}
                     </span>
@@ -222,6 +234,13 @@ export function IncidentsList() {
                   </td>
                   <td className="px-3 py-3">
                     <StatutBadge statut={incident.statut} />
+                  </td>
+                  <td className="px-3 py-3 whitespace-nowrap">
+                    {incident.affecteA ? (
+                      `${incident.affecteA.prenom} ${incident.affecteA.nom}`
+                    ) : (
+                      <span className="text-zinc-400">—</span>
+                    )}
                   </td>
                   <td className="px-3 py-3 whitespace-nowrap">
                     {incident.creePar.prenom} {incident.creePar.nom}
