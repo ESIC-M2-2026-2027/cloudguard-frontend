@@ -41,7 +41,27 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Ouvrir http://localhost:3000.
+Ouvrir http://localhost:3000 : sans session, l'application redirige vers **/login**. Se connecter
+avec un compte de test du backend (`admin@cloudguard.test`, `technicien@cloudguard.test` ou
+`superviseur@cloudguard.test`, mot de passe = `SEED_PASSWORD` du backend, voir son README).
+
+| Page | Rôle |
+|------|------|
+| `/login` | connexion (`POST /api/auth/login`) |
+| `/incidents` | liste des incidents (`GET /api/incidents`), filtres statut / priorité / service gardés dans l'URL |
+| `/incidents/nouveau` | formulaire de déclaration (`GET /api/services` pour la liste des services, `POST /api/incidents`) |
+
+L'en-tête des pages connectées affiche la navigation, l'utilisateur et son rôle (`GET /api/auth/me`),
+le bouton « Se déconnecter », et une pastille **« API en ligne · v… »** (`GET /api/health`,
+rafraîchie toutes les 30 s ; le détail est dans l'infobulle). « API injoignable » signifie que
+le backend n'est pas lancé, ou que `CORS_ORIGIN` côté backend ne correspond pas à l'URL du frontend.
+
+Toutes les données viennent de l'API : aucune réponse n'est simulée. Si la session expire,
+l'application renvoie vers `/login`.
+
+La session est un cookie `HttpOnly` posé par l'API : le code du frontend ne le lit et ne le
+stocke jamais (ni `localStorage`, ni `sessionStorage`). Les appels à l'API passent
+`credentials: "include"` pour que le navigateur l'envoie (voir `src/lib/api.ts`).
 
 Pas de clé SSH ? Cloner en HTTPS :
 `git clone https://github.com/ESIC-M2-2026-2027/cloudguard-frontend.git`
@@ -56,7 +76,22 @@ automatiquement.
 docker compose up -d                  # lancer en arrière-plan
 docker compose logs -f frontend       # logs
 docker compose down                   # arrêter
-docker compose exec frontend npm run lint
+```
+
+## Vérifications
+
+Pas encore de tests automatisés côté frontend. Avant chaque Pull Request, lancer le lint et la
+vérification des types :
+
+```bash
+docker compose exec frontend sh -c "npm run lint && npx tsc --noEmit"
+```
+
+Vérifier aussi que le build de production passe (dans un conteneur à part, pour ne pas
+perturber le serveur de dev) :
+
+```bash
+docker compose run --rm --no-deps -e NODE_ENV=production frontend npm run build
 ```
 
 Ajouter une dépendance :
