@@ -5,21 +5,26 @@ import { usePathname, useRouter } from "next/navigation";
 import { Suspense } from "react";
 import { ApiStatus } from "@/components/api-status";
 import { useSession } from "@/components/session-provider";
-import { logout, peutDeclarer, ROLE_LABELS } from "@/lib/api";
+import { logout, peutDeclarer, peutVoirStats, ROLE_LABELS } from "@/lib/api";
 
 const LINKS = [
   { href: "/incidents", label: "Incidents" },
   { href: "/incidents/nouveau", label: "Déclarer un incident" },
+  { href: "/tableau-de-bord", label: "Tableau de bord" },
 ];
 
 /** En-tête des pages connectées : navigation, utilisateur, état de l'API, déconnexion. */
 export function AppHeader() {
   const { profil } = useSession();
   const router = useRouter();
-  // Le superviseur ne déclare pas d'incident (matrice des droits) : lien masqué.
-  const links = LINKS.filter(
-    ({ href }) => href !== "/incidents/nouveau" || !profil || peutDeclarer(profil.role),
-  );
+  // Matrice des droits : le superviseur ne déclare pas d'incident, le technicien ne
+  // consulte pas les indicateurs. Liens masqués (l'API refuse de toute façon).
+  const links = LINKS.filter(({ href }) => {
+    if (!profil) return true;
+    if (href === "/incidents/nouveau") return peutDeclarer(profil.role);
+    if (href === "/tableau-de-bord") return peutVoirStats(profil.role);
+    return true;
+  });
 
   const onLogout = async () => {
     await logout().catch(() => {});
