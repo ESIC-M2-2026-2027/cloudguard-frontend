@@ -266,3 +266,47 @@ export function updateIncident(id: number, patch: IncidentPatch): Promise<Incide
 export function fetchTechniciens(signal?: AbortSignal): Promise<Technicien[]> {
   return request<Technicien[]>("/techniciens", { signal });
 }
+
+// --- Indicateurs du tableau de bord (TP2-04) ---
+
+export type IncidentCritique = {
+  id: number;
+  titre: string;
+  statut: Statut;
+  dateCreation: string;
+};
+
+export type StatsParService = {
+  serviceId: number;
+  nom: string;
+  total: number;
+  nonResolus: number;
+};
+
+/** Réponse de GET /stats : tous les chiffres sont recalculés par l'API depuis la base. */
+export type Stats = {
+  total: number;
+  /** Les 3 statuts, toujours présents (0 si aucun incident). */
+  parStatut: Record<Statut, number>;
+  /** Les 4 priorités, toujours présentes (0 si aucun incident). */
+  parPriorite: Record<Priorite, number>;
+  /** Incidents CRITICAL au statut OPEN ou IN_PROGRESS, plus ancien d'abord. */
+  critiquesNonResolus: { nombre: number; incidents: IncidentCritique[] };
+  /** Tous les services, y compris ceux sans incident. */
+  parService: StatsParService[];
+  /** Délai moyen de résolution en heures ; null tant qu'aucun incident n'est résolu. */
+  delaiMoyenResolutionHeures: Record<Priorite, number | null>;
+  /** Heure du calcul côté API (ISO). */
+  genereLe: string;
+};
+
+/**
+ * Rôles qui consultent les indicateurs (docs/matrice-droits.md du backend : ADMIN et
+ * SUPERVISOR). Sert à masquer le lien ; l'API refuse de toute façon (403).
+ */
+export const peutVoirStats = (role: Role) => role !== "TECHNICIAN";
+
+/** GET /stats : indicateurs du tableau de bord (403 pour un TECHNICIAN). */
+export function fetchStats(signal?: AbortSignal): Promise<Stats> {
+  return request<Stats>("/stats", { signal });
+}
