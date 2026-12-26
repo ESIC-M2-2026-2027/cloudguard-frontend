@@ -10,7 +10,6 @@ services:
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api}
       API_PROXY_TARGET: ${API_PROXY_TARGET:-http://host.docker.internal:4000}
-      API_URL_INTERNAL: ${API_URL_INTERNAL:-http://host.docker.internal:4000/api}
       WATCHPACK_POLLING: "true"
     extra_hosts:
       - "host.docker.internal:host-gateway" # nécessaire sous Linux

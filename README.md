@@ -114,7 +114,6 @@ Elles sont dans `.env` (**non versionné**), copié depuis `.env.example`.
 | `FRONTEND_PORT`       | port du frontend sur la machine                             |
 | `NEXT_PUBLIC_API_URL` | URL de l'API pour le navigateur (**publique**, figée au build) : `/api` |
 | `API_PROXY_TARGET`    | backend vers lequel le serveur Next redirige `/api`, lue au démarrage |
-| `API_URL_INTERNAL`    | URL de l'API pour le serveur Next (Server Components)       |
 
 Ne mettez jamais de secret dans une variable `NEXT_PUBLIC_*` : elle est envoyée au navigateur.
 
@@ -137,7 +136,8 @@ docker run --rm -p 3000:3000 --add-host host.docker.internal:host-gateway \
   -e API_PROXY_TARGET=http://host.docker.internal:4000 cloudguard-frontend
 ```
 
-Le navigateur appelle `/api` sur le frontend, et `src/proxy.ts` redirige vers `API_PROXY_TARGET`.
+Le navigateur appelle `/api` sur le frontend, et `src/proxy.ts` relaie vers `API_PROXY_TARGET`
+(**502** si le backend est injoignable).
 Cette variable est lue au démarrage du conteneur : la même image sert dans tous les environnements.
 
 ## Contribuer
