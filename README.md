@@ -132,13 +132,28 @@ Construire et lancer l'image seule :
 
 ```bash
 docker build --platform linux/amd64 -t cloudguard-frontend .
-docker run --rm -p 3000:3000 --add-host host.docker.internal:host-gateway \
-  -e API_PROXY_TARGET=http://host.docker.internal:4000 cloudguard-frontend
+docker run --rm -p 3000:3000 --network cloudguard-local_network cloudguard-frontend
 ```
 
 Le navigateur appelle `/api` sur le frontend, et `src/proxy.ts` relaie vers `API_PROXY_TARGET`
 (**502** si le backend est injoignable).
-Cette variable est lue au démarrage du conteneur : la même image sert dans tous les environnements.
+
+**Où est la valeur par défaut ?** Dans le `Dockerfile` (`ENV API_PROXY_TARGET`, étape `prod`) :
+`http://cloudguard-backend:4000`, c'est-à-dire le conteneur nommé `cloudguard-backend` sur le
+réseau Docker `cloudguard-local_network` (à créer une fois s'il n'existe pas :
+`docker network create cloudguard-local_network`). Ce n'est pas un secret, et aucun fichier `.env`
+n'entre dans l'image.
+
+**Comment la surcharger ?** Avec `-e` au lancement, sans reconstruire l'image, car la variable est
+lue à l'exécution. Par exemple, pour un backend lancé sur la machine hôte :
+
+```bash
+docker run --rm -p 3000:3000 --add-host host.docker.internal:host-gateway \
+  -e API_PROXY_TARGET=http://host.docker.internal:4000 cloudguard-frontend
+```
+
+Avec Docker Compose, la valeur vient de `.env`, sinon de `docker-compose.yml`
+(`http://host.docker.internal:4000`) : elle remplace celle de l'image.
 
 ## Contribuer
 
