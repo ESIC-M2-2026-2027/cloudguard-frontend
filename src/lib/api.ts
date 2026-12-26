@@ -1,6 +1,6 @@
 // URL de l'API vue par le navigateur (inlinée au build : variable NEXT_PUBLIC_*).
-export const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+// Par défaut /api, que src/proxy.ts redirige vers le backend.
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 
 export type HealthStatus = {
   status: "ok" | "error";

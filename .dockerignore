@@ -4,6 +4,11 @@ dist
 coverage
 .env
 .env.*
+!.env.example
+**/*.pem
+**/*.key
+.idea
+.vscode
 Dockerfile
 .dockerignore
 .git

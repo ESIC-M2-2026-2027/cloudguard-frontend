@@ -4,7 +4,7 @@ Interface web du projet **CloudGuard** : Next.js (React, TypeScript, App Router,
 dans Docker.
 
 > L'API est dans le dépôt [`cloudguard-backend`](https://github.com/ESIC-M2-2026-2027/cloudguard-backend).
-> Lancez-la d'abord : le frontend l'appelle sur http://localhost:4000/api.
+> Lancez-la d'abord : le frontend redirige `/api` vers elle (`API_PROXY_TARGET`).
 
 | Service  | URL locale            |
 |----------|-----------------------|
@@ -56,7 +56,7 @@ du backend, voir son README).
 L'en-tête des pages connectées affiche la navigation, l'utilisateur et son rôle (`GET /api/auth/me`),
 le bouton « Se déconnecter », et une pastille **« API en ligne · v… »** (`GET /api/health`,
 rafraîchie toutes les 30 s ; le détail est dans l'infobulle). « API injoignable » signifie que
-le backend n'est pas lancé, ou que `CORS_ORIGIN` côté backend ne correspond pas à l'URL du frontend.
+le backend n'est pas lancé, ou que `API_PROXY_TARGET` ne pointe pas vers lui.
 
 Toutes les données viennent de l'API : aucune réponse n'est simulée. Si la session expire,
 l'application renvoie vers `/login`.
@@ -112,8 +112,8 @@ Elles sont dans `.env` (**non versionné**), copié depuis `.env.example`.
 | Variable              | Rôle                                                        |
 |-----------------------|-------------------------------------------------------------|
 | `FRONTEND_PORT`       | port du frontend sur la machine                             |
-| `NEXT_PUBLIC_API_URL` | URL de l'API pour le navigateur (**publique**, figée au build) |
-| `API_URL_INTERNAL`    | URL de l'API pour le serveur Next (Server Components)       |
+| `NEXT_PUBLIC_API_URL` | URL de l'API pour le navigateur (**publique**, figée au build) : `/api` |
+| `API_PROXY_TARGET`    | backend vers lequel le serveur Next redirige `/api`, lue au démarrage |
 
 Ne mettez jamais de secret dans une variable `NEXT_PUBLIC_*` : elle est envoyée au navigateur.
 
@@ -124,6 +124,21 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
 ```
 
 Image multi-étapes, utilisateur non-root, Next en mode `standalone`.
+
+**Ports** : le frontend écoute sur **3000** ; l'énoncé du TP3 cite 5173, le port de Vite (référence
+de l'enseignant). De même, le backend écoute sur 4000 et non 8080 (Spring Boot).
+
+Construire et lancer l'image seule :
+
+```bash
+docker build --platform linux/amd64 -t cloudguard-frontend .
+docker run --rm -p 3000:3000 --add-host host.docker.internal:host-gateway \
+  -e API_PROXY_TARGET=http://host.docker.internal:4000 cloudguard-frontend
+```
+
+Le navigateur appelle `/api` sur le frontend, et `src/proxy.ts` relaie vers `API_PROXY_TARGET`
+(**502** si le backend est injoignable).
+Cette variable est lue au démarrage du conteneur : la même image sert dans tous les environnements.
 
 ## Contribuer
 
