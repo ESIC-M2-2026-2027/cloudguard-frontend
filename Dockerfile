@@ -27,7 +27,9 @@ FROM base AS prod
 ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
-# API_PROXY_TARGET (URL du backend, ex. http://backend:4000) est à fournir au lancement du conteneur
+# Backend vers lequel src/proxy.ts relaie /api : conteneur cloudguard-backend, sur le même réseau
+# Docker. Simple valeur par défaut (pas un secret), lue à l'exécution : surchargeable avec `-e`.
+ENV API_PROXY_TARGET=http://cloudguard-backend:4000
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
