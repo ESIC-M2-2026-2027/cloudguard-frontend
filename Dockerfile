@@ -17,7 +17,7 @@ CMD ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
 # ---------- Build ----------
 FROM deps AS build
 # Les variables NEXT_PUBLIC_* sont figées dans le JS au moment du build
-ARG NEXT_PUBLIC_API_URL=http://localhost:4000/api
+ARG NEXT_PUBLIC_API_URL=/api
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 COPY . .
 RUN npm run build
@@ -27,6 +27,7 @@ FROM base AS prod
 ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
+# API_PROXY_TARGET (URL du backend, ex. http://backend:4000) est à fournir au lancement du conteneur
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static

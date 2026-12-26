@@ -2,10 +2,11 @@
 # Lancement :  docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
 services:
   frontend:
+    platform: linux/amd64 # la VM cible est en x86_64
     build:
       target: prod
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api}
     environment:
       NODE_ENV: production
     volumes: !reset []
