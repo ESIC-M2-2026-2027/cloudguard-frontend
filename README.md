@@ -82,11 +82,11 @@ docker compose down                   # arrêter
 
 ## Vérifications
 
-Pas encore de tests automatisés côté frontend. Avant chaque Pull Request, lancer le lint et la
-vérification des types :
+Avant chaque Pull Request, lancer le lint, la vérification des types et les tests unitaires
+(Vitest, sans réseau ni backend ; ils couvrent le relais `/api` de `src/proxy.ts`) :
 
 ```bash
-docker compose exec frontend sh -c "npm run lint && npx tsc --noEmit"
+docker compose exec frontend sh -c "npm run lint && npx tsc --noEmit && npm test"
 ```
 
 Vérifier aussi que le build de production passe (dans un conteneur à part, pour ne pas
