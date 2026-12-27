@@ -1,0 +1,4 @@
+# Déclare à actionlint le label du runner auto-hébergé de la VM.
+self-hosted-runner:
+  labels:
+    - vm-tp
