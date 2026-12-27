@@ -1,0 +1,280 @@
+# CI/CD du frontend : test → build → image Docker → déploiement sur la VM → nettoyage.
+# Un échec à une étape bloque les suivantes. Le job deploy tourne sur le runner auto-hébergé de
+# la VM : il ne récupère pas le code et ne construit rien, il télécharge l'image testée.
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # redéploiement manuel
+
+# Un seul déploiement à la fois dans ce dépôt ; celui en cours n'est jamais interrompu.
+concurrency:
+  group: cicd
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # active pipefail : un échec au milieu d'un « | » arrête l'étape
+
+env:
+  REGISTRE: ghcr.io
+  IMAGE: ghcr.io/esic-m2-2026-2027/cloudguard-frontend
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - name: Tests unitaires
+        run: npm test
+
+  build:
+    name: Build
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+
+  docker_image:
+    name: Image Docker
+    needs: build
+    # Aucune image publiée depuis une autre branche, même par un lancement manuel.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Connexion à GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login "$REGISTRE" -u "$GITHUB_ACTOR" --password-stdin
+      - name: Construire et publier
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          # Rattache le paquet à ce dépôt, et permet de retrouver le commit d'une image.
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          # Sans attestation, une publication = une seule version sur GHCR (voir le job cleanup).
+          provenance: false
+
+  # L'offre Free n'a ni protection de branche ni approbation de déploiement sur un dépôt privé :
+  # ce contrôle empêche qu'un push direct sur main parte en production.
+  garde_fou:
+    name: Autorisation de déployer
+    needs: docker_image
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      autorise: ${{ steps.controle.outputs.autorise }}
+    steps:
+      - name: Vérifier l'origine du commit
+        id: controle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          autorise=false
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            message="Déploiement ignoré : seule la branche main peut être déployée (ici : $GITHUB_REF_NAME)."
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            autorise=true
+            message="Déploiement autorisé : lancé manuellement par $GITHUB_ACTOR."
+          else
+            pr="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+              --jq 'map(select(.merged_at != null and .base.ref == "main")) | .[0].number // empty')"
+            if [ -n "$pr" ]; then
+              autorise=true
+              message="Déploiement autorisé : commit issu de la PR $pr, fusionnée dans main."
+            else
+              message="Déploiement ignoré : ce commit ne vient pas d'une PR fusionnée dans main (push direct ?)."
+            fi
+          fi
+          echo "autorise=$autorise" >> "$GITHUB_OUTPUT"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Garde-fou::$message"
+
+  deploy:
+    name: Déploiement sur la VM
+    needs: garde_fou
+    if: needs.garde_fou.outputs.autorise == 'true'
+    runs-on: [self-hosted, vm-tp]
+    timeout-minutes: 15
+    permissions:
+      packages: read # télécharger l'image privée
+    env:
+      CONTENEUR: cloudguard-frontend
+      RESEAU: cloudguard-local_network
+    steps:
+      # sudo -n : échoue tout de suite au lieu d'attendre un mot de passe.
+      - name: Télécharger l'image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | sudo -n docker login "$REGISTRE" -u "$GITHUB_ACTOR" --password-stdin
+          sudo -n docker pull "$IMAGE:$GITHUB_SHA"
+
+      - name: Se déconnecter de GHCR
+        if: always()
+        run: sudo -n docker logout "$REGISTRE"
+
+      # L'ancien conteneur est arrêté et renommé, pas supprimé : en cas d'échec, il est remis en
+      # place à l'identique (image, variables, ports).
+      - name: Remplacer le conteneur
+        id: remplacement
+        # La page de connexion ne dépend pas du backend : une panne de l'API ne doit pas annuler le
+        # déploiement d'un frontend sain. Le relais /api est vérifié à l'étape suivante.
+        env:
+          URL_SANTE: http://127.0.0.1:3000/login
+        run: |
+          precedent="$CONTENEUR-precedent"
+          existe() { sudo -n docker container inspect "$1" > /dev/null 2>&1; }
+          attendre() {
+            local fin=$((SECONDS + 60))
+            until curl -fsS -o /dev/null --max-time 5 "$URL_SANTE" 2> /dev/null; do
+              if [ "$SECONDS" -ge "$fin" ]; then return 1; fi
+              sleep 2
+            done
+          }
+          remettre_precedent() {
+            if existe "$CONTENEUR"; then sudo -n docker rm -f "$CONTENEUR" > /dev/null; fi
+            sudo -n docker rename "$precedent" "$CONTENEUR"
+            sudo -n docker start "$CONTENEUR" > /dev/null
+          }
+
+          # Un job interrompu en plein remplacement a pu laisser l'ancien conteneur de côté.
+          if existe "$precedent"; then
+            echo "::warning::Déploiement précédent interrompu : retour à l'ancien conteneur."
+            remettre_precedent
+          fi
+
+          image_precedente=""
+          if existe "$CONTENEUR"; then
+            image_precedente="$(sudo -n docker inspect --format '{{.Config.Image}}' "$CONTENEUR")"
+          fi
+          echo "Image actuelle : ${image_precedente:-aucune}"
+          echo "image_precedente=$image_precedente" >> "$GITHUB_OUTPUT"
+
+          retour_arriere() {
+            local code=$?
+            trap - EXIT
+            if [ "$code" -eq 0 ]; then return; fi
+            set +e
+            echo "--- Derniers logs de $CONTENEUR"
+            sudo -n docker logs --tail 50 "$CONTENEUR"
+            if existe "$precedent"; then
+              remettre_precedent
+            elif [ -n "$image_precedente" ]; then
+              sudo -n docker start "$CONTENEUR" > /dev/null
+            else
+              sudo -n docker rm -f "$CONTENEUR" > /dev/null
+              echo "::error title=Déploiement en échec::Aucune version précédente à rétablir."
+              exit 1
+            fi
+            if attendre; then
+              echo "::error title=Déploiement en échec::Retour automatique à $image_precedente, qui répond."
+            else
+              echo "::error title=Déploiement en échec::Retour à $image_precedente, mais elle ne répond pas : intervenir sur la VM."
+            fi
+            exit 1
+          }
+          trap retour_arriere EXIT
+          trap 'exit 130' INT TERM # job annulé : passe aussi par le retour arrière
+
+          if [ -n "$image_precedente" ]; then
+            sudo -n docker stop -t 10 "$CONTENEUR" > /dev/null
+            sudo -n docker rename "$CONTENEUR" "$precedent"
+          fi
+          sudo -n docker run -d --name "$CONTENEUR" --network "$RESEAU" --restart unless-stopped \
+              -p 127.0.0.1:3000:3000 \
+              "$IMAGE:$GITHUB_SHA"
+          attendre
+          if existe "$precedent"; then sudo -n docker rm "$precedent" > /dev/null; fi
+          echo "::notice title=Déployé::$IMAGE:$GITHUB_SHA répond sur $URL_SANTE"
+
+      - name: Vérifier le relais vers le backend
+        run: |
+          if ! curl -fsS -o /dev/null --max-time 10 http://127.0.0.1:3000/api/health; then
+            echo "::warning title=API injoignable::Le frontend est déployé, mais /api/health ne répond pas : vérifier cloudguard-backend."
+          fi
+
+      # Uniquement les images GHCR de ce dépôt : celle en cours et la précédente sont gardées.
+      - name: Supprimer les anciennes images de ce dépôt
+        env:
+          PRECEDENTE: ${{ steps.remplacement.outputs.image_precedente }}
+        run: |
+          en_cours="$IMAGE:$GITHUB_SHA"
+          if [ "$PRECEDENTE" = "$en_cours" ]; then
+            echo "Même version redéployée : aucune image à supprimer."
+            exit 0
+          fi
+          sudo -n docker image ls --format '{{.Repository}}:{{.Tag}}' "$IMAGE" | while read -r image; do
+            case "$image" in
+              "$en_cours" | "$PRECEDENTE" | *":<none>") ;; # gardées, ou traitées à l'étape suivante
+              *) sudo -n docker image rm "$image" < /dev/null || echo "::warning::Image non supprimée : $image" ;;
+            esac
+          done
+
+      - name: Supprimer les images non étiquetées
+        run: sudo -n docker image prune -f
+
+  cleanup:
+    name: Nettoyage GHCR
+    needs: [docker_image, deploy]
+    # Dès qu'une image a été publiée, même si le garde-fou a bloqué le déploiement.
+    if: always() && needs.docker_image.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - name: Garder les 3 dernières images
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          versions="/orgs/$GITHUB_REPOSITORY_OWNER/packages/container/cloudguard-frontend/versions"
+          anciennes="$(gh api "$versions?per_page=100" --jq 'sort_by(.created_at) | reverse | .[3:]
+            | map(select(.metadata.container.tags | index("latest") | not)) | .[].id')"
+          for id in $anciennes; do
+            echo "Suppression de la version $id"
+            gh api --method DELETE "$versions/$id"
+          done
