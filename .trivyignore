@@ -1,0 +1,33 @@
+# Exceptions Trivy : une CVE précise par ligne, avec le paquet, la raison et la date de réexamen.
+# Jamais d'exclusion large (paquet, dossier ou sévérité). Le rapport complet du job n'en tient pas
+# compte : ces vulnérabilités restent visibles dans son résumé et son artefact.
+#
+# BASELINE TP5. Toutes viennent de l'image de base node:24-alpine, aucune des dépendances du projet.
+# À réexaminer le 31/01/2027 : retirer chaque ligne dont la CVE a disparu de l'image.
+
+# --- Paquets Alpine de l'image de base
+CVE-2026-124747 # HIGH, busybox, busybox-binsh, ssl_client 1.38.0-r9 (corrigé en 1.38.0-r12) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+
+# --- npm livré avec Node.js (/usr/local/lib/node_modules/npm)
+CVE-2026-140118 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140119 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140229 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140230 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140231 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140234 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140235 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140236 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140238 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140239 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140240 # HIGH, tar 7.5.22 (corrigé en 8.0.2) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140241 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140242 # HIGH, tar 7.5.22 (corrigé en 7.5.24) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140244 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140245 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140246 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140247 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140248 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140249 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140250 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140251 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
+CVE-2026-140252 # HIGH, tar 7.5.22 (corrigé en 8.0.0) - baseline TP5 - risque accepté temporairement - réexamen 31/01/2027
