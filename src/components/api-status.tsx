@@ -49,6 +49,10 @@ export function ApiStatus() {
   );
 }
 
+/** En production, la version est le SHA du commit : 7 caractères suffisent, l'infobulle le donne en entier. */
+const versionCourte = (version: string) =>
+  /^[0-9a-f]{40}$/.test(version) ? version.slice(0, 7) : version;
+
 function describe(state: State): { label: string; color: string; title: string } {
   if (state.kind === "loading") {
     return {
@@ -68,7 +72,7 @@ function describe(state: State): { label: string; color: string; title: string }
   const title = `Version ${health.version} · base ${health.database === "up" ? "disponible" : "indisponible"} · en ligne depuis ${health.uptime} s`;
   if (health.status === "ok") {
     return {
-      label: `API en ligne · v${health.version}`,
+      label: `API en ligne · v${versionCourte(health.version)}`,
       color: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
       title,
     };
