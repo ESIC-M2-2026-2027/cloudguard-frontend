@@ -1,0 +1,18 @@
+# Accès public : http://34.155.120.69:5173, publié par ServiceLB (K3s) sur le nœud FRONT.
+apiVersion: v1
+kind: Service
+metadata:
+  name: cloudguard-frontend
+  namespace: cloudguard
+  labels:
+    app: cloudguard-frontend
+spec:
+  type: LoadBalancer
+  # Pas de saut vers un autre nœud, et l'adresse IP du client est conservée.
+  externalTrafficPolicy: Local
+  selector:
+    app: cloudguard-frontend
+  ports:
+    - name: http
+      port: 5173
+      targetPort: 5173
