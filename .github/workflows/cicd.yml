@@ -30,10 +30,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -48,10 +48,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -61,22 +61,24 @@ jobs:
   docker_image:
     name: Image Docker
     needs: build
+    # Aucune image publiée depuis une autre branche, même par un lancement manuel.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Connexion à GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GHCR_TOKEN" | docker login "$REGISTRE" -u "$GITHUB_ACTOR" --password-stdin
       - name: Construire et publier
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
@@ -158,6 +160,7 @@ jobs:
       # L'ancien conteneur est arrêté et renommé, pas supprimé : en cas d'échec, il est remis en
       # place à l'identique (image, variables, ports).
       - name: Remplacer le conteneur
+        id: remplacement
         # La page de connexion ne dépend pas du backend : une panne de l'API ne doit pas annuler le
         # déploiement d'un frontend sain. Le relais /api est vérifié à l'étape suivante.
         env:
@@ -189,6 +192,7 @@ jobs:
             image_precedente="$(sudo -n docker inspect --format '{{.Config.Image}}' "$CONTENEUR")"
           fi
           echo "Image actuelle : ${image_precedente:-aucune}"
+          echo "image_precedente=$image_precedente" >> "$GITHUB_OUTPUT"
 
           retour_arriere() {
             local code=$?
@@ -233,12 +237,31 @@ jobs:
             echo "::warning title=API injoignable::Le frontend est déployé, mais /api/health ne répond pas : vérifier cloudguard-backend."
           fi
 
+      # Uniquement les images GHCR de ce dépôt : celle en cours et la précédente sont gardées.
+      - name: Supprimer les anciennes images de ce dépôt
+        env:
+          PRECEDENTE: ${{ steps.remplacement.outputs.image_precedente }}
+        run: |
+          en_cours="$IMAGE:$GITHUB_SHA"
+          if [ "$PRECEDENTE" = "$en_cours" ]; then
+            echo "Même version redéployée : aucune image à supprimer."
+            exit 0
+          fi
+          sudo -n docker image ls --format '{{.Repository}}:{{.Tag}}' "$IMAGE" | while read -r image; do
+            case "$image" in
+              "$en_cours" | "$PRECEDENTE" | *":<none>") ;; # gardées, ou traitées à l'étape suivante
+              *) sudo -n docker image rm "$image" < /dev/null || echo "::warning::Image non supprimée : $image" ;;
+            esac
+          done
+
       - name: Supprimer les images non étiquetées
         run: sudo -n docker image prune -f
 
   cleanup:
     name: Nettoyage GHCR
-    needs: deploy
+    needs: [docker_image, deploy]
+    # Dès qu'une image a été publiée, même si le garde-fou a bloqué le déploiement.
+    if: always() && needs.docker_image.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

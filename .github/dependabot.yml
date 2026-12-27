@@ -1,0 +1,8 @@
+# Met à jour les actions épinglées par SHA dans les workflows (une PR par action).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    target-branch: develop # comme toutes les PR ; une fusion dans main déclenche un déploiement
