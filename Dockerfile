@@ -10,7 +10,6 @@ RUN npm ci
 
 # ---------- Dev (hot reload, utilisé par docker-compose) ----------
 FROM deps AS dev
-ENV NODE_ENV=development
 COPY . .
 EXPOSE 3000
 CMD ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
@@ -18,7 +17,7 @@ CMD ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
 # ---------- Build ----------
 FROM deps AS build
 # Les variables NEXT_PUBLIC_* sont figées dans le JS au moment du build
-ARG NEXT_PUBLIC_API_URL=http://localhost:4000/api
+ARG NEXT_PUBLIC_API_URL=/api
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 COPY . .
 RUN npm run build
@@ -28,6 +27,9 @@ FROM base AS prod
 ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
+# Backend vers lequel src/proxy.ts relaie /api : conteneur cloudguard-backend, sur le même réseau
+# Docker. Simple valeur par défaut (pas un secret), lue à l'exécution : surchargeable avec `-e`.
+ENV API_PROXY_TARGET=http://cloudguard-backend:4000
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static

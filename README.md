@@ -4,7 +4,7 @@ Interface web du projet **CloudGuard** : Next.js (React, TypeScript, App Router,
 dans Docker.
 
 > L'API est dans le dépôt [`cloudguard-backend`](https://github.com/ESIC-M2-2026-2027/cloudguard-backend).
-> Lancez-la d'abord : le frontend l'appelle sur http://localhost:4000/api.
+> Lancez-la d'abord : le frontend redirige `/api` vers elle (`API_PROXY_TARGET`).
 
 | Service  | URL locale            |
 |----------|-----------------------|
@@ -41,7 +41,29 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Ouvrir http://localhost:3000.
+Ouvrir http://localhost:3000 : sans session, l'application redirige vers **/login**. Se connecter
+avec un compte de test du backend (`admin@cloudguard.test`, `technicien@cloudguard.test`,
+`technicien2@cloudguard.test` ou `superviseur@cloudguard.test`, mot de passe = `SEED_PASSWORD`
+du backend, voir son README).
+
+| Page | Rôle |
+|------|------|
+| `/login` | connexion (`POST /api/auth/login`) |
+| `/incidents` | liste des incidents (`GET /api/incidents`), filtres statut / priorité / service gardés dans l'URL |
+| `/incidents/nouveau` | formulaire de déclaration (`GET /api/services` pour la liste des services, `POST /api/incidents`). Réservé à ADMIN et TECHNICIAN : le lien est masqué pour le SUPERVISOR (matrice des droits du backend) |
+| `/incidents/[id]` | fiche incident (`GET /api/incidents/:id`) : détails, historique, et boutons selon le rôle (`PATCH /api/incidents/:id`, `GET /api/techniciens` pour l'affectation). Les boutons affichés viennent du champ `actions` calculé par l'API, qui refuse de toute façon (403) ce que le rôle ne permet pas |
+
+L'en-tête des pages connectées affiche la navigation, l'utilisateur et son rôle (`GET /api/auth/me`),
+le bouton « Se déconnecter », et une pastille **« API en ligne · v… »** (`GET /api/health`,
+rafraîchie toutes les 30 s ; le détail est dans l'infobulle). « API injoignable » signifie que
+le backend n'est pas lancé, ou que `API_PROXY_TARGET` ne pointe pas vers lui.
+
+Toutes les données viennent de l'API : aucune réponse n'est simulée. Si la session expire,
+l'application renvoie vers `/login`.
+
+La session est un cookie `HttpOnly` posé par l'API : le code du frontend ne le lit et ne le
+stocke jamais (ni `localStorage`, ni `sessionStorage`). Les appels à l'API passent
+`credentials: "include"` pour que le navigateur l'envoie (voir `src/lib/api.ts`).
 
 Pas de clé SSH ? Cloner en HTTPS :
 `git clone https://github.com/ESIC-M2-2026-2027/cloudguard-frontend.git`
@@ -56,7 +78,22 @@ automatiquement.
 docker compose up -d                  # lancer en arrière-plan
 docker compose logs -f frontend       # logs
 docker compose down                   # arrêter
-docker compose exec frontend npm run lint
+```
+
+## Vérifications
+
+Pas encore de tests automatisés côté frontend. Avant chaque Pull Request, lancer le lint et la
+vérification des types :
+
+```bash
+docker compose exec frontend sh -c "npm run lint && npx tsc --noEmit"
+```
+
+Vérifier aussi que le build de production passe (dans un conteneur à part, pour ne pas
+perturber le serveur de dev) :
+
+```bash
+docker compose run --rm --no-deps -e NODE_ENV=production frontend npm run build
 ```
 
 Ajouter une dépendance :
@@ -75,8 +112,8 @@ Elles sont dans `.env` (**non versionné**), copié depuis `.env.example`.
 | Variable              | Rôle                                                        |
 |-----------------------|-------------------------------------------------------------|
 | `FRONTEND_PORT`       | port du frontend sur la machine                             |
-| `NEXT_PUBLIC_API_URL` | URL de l'API pour le navigateur (**publique**, figée au build) |
-| `API_URL_INTERNAL`    | URL de l'API pour le serveur Next (Server Components)       |
+| `NEXT_PUBLIC_API_URL` | URL de l'API pour le navigateur (**publique**, figée au build) : `/api` |
+| `API_PROXY_TARGET`    | backend vers lequel le serveur Next redirige `/api`, lue au démarrage |
 
 Ne mettez jamais de secret dans une variable `NEXT_PUBLIC_*` : elle est envoyée au navigateur.
 
@@ -87,6 +124,36 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
 ```
 
 Image multi-étapes, utilisateur non-root, Next en mode `standalone`.
+
+**Ports** : le frontend écoute sur **3000** ; l'énoncé du TP3 cite 5173, le port de Vite (référence
+de l'enseignant). De même, le backend écoute sur 4000 et non 8080 (Spring Boot).
+
+Construire et lancer l'image seule :
+
+```bash
+docker build --platform linux/amd64 -t cloudguard-frontend .
+docker run --rm -p 3000:3000 --network cloudguard-local_network cloudguard-frontend
+```
+
+Le navigateur appelle `/api` sur le frontend, et `src/proxy.ts` relaie vers `API_PROXY_TARGET`
+(**502** si le backend est injoignable).
+
+**Où est la valeur par défaut ?** Dans le `Dockerfile` (`ENV API_PROXY_TARGET`, étape `prod`) :
+`http://cloudguard-backend:4000`, c'est-à-dire le conteneur nommé `cloudguard-backend` sur le
+réseau Docker `cloudguard-local_network` (à créer une fois s'il n'existe pas :
+`docker network create cloudguard-local_network`). Ce n'est pas un secret, et aucun fichier `.env`
+n'entre dans l'image.
+
+**Comment la surcharger ?** Avec `-e` au lancement, sans reconstruire l'image, car la variable est
+lue à l'exécution. Par exemple, pour un backend lancé sur la machine hôte :
+
+```bash
+docker run --rm -p 3000:3000 --add-host host.docker.internal:host-gateway \
+  -e API_PROXY_TARGET=http://host.docker.internal:4000 cloudguard-frontend
+```
+
+Avec Docker Compose, la valeur vient de `.env`, sinon de `docker-compose.yml`
+(`http://host.docker.internal:4000`) : elle remplace celle de l'image.
 
 ## Contribuer
 
