@@ -1,0 +1,19 @@
+# Personnes à solliciter pour relire une PR, selon les fichiers modifiés.
+#
+# LIMITE : sur un dépôt privé, GitHub Free ignore ce fichier. Il sert d'aide-mémoire : demander la
+# relecture à la main dans la PR (voir « Limites GitHub Free » dans le README).
+#
+# À COMPLÉTER : remplacer chaque PSEUDO_... par un pseudo GitHub, puis retirer le « # » en début de
+# ligne. Chaque personne doit avoir le droit d'écriture sur le dépôt. La dernière règle qui
+# correspond à un fichier l'emporte.
+
+# Par défaut, tout le dépôt :
+# * @PSEUDO_1 @PSEUDO_2
+
+# Relais vers le backend (sécurité) :
+# /src/proxy.ts @PSEUDO_FRONTEND
+
+# Workflows, Docker et déploiement :
+# /.github/ @PSEUDO_INFRA
+# /Dockerfile @PSEUDO_INFRA
+# /docker-compose*.yml @PSEUDO_INFRA
