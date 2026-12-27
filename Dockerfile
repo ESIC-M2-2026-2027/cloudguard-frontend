@@ -6,7 +6,9 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # ---------- Dépendances ----------
 FROM base AS deps
 COPY package.json package-lock.json ./
-RUN npm ci
+# --ignore-scripts : un paquet compromis ne peut pas exécuter de code pendant l'installation. Aucune
+# dépendance n'en a besoin ici ; si une future l'exige, ajouter seulement « npm rebuild <paquet> ».
+RUN npm ci --ignore-scripts
 
 # ---------- Dev (hot reload, utilisé par docker-compose) ----------
 FROM deps AS dev
