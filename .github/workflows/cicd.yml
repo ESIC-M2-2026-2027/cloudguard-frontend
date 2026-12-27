@@ -1,6 +1,7 @@
-# CI/CD du frontend : test → build → image Docker → déploiement sur la VM → nettoyage.
-# Un échec à une étape bloque les suivantes. Le job deploy tourne sur le runner auto-hébergé de
-# la VM : il ne récupère pas le code et ne construit rien, il télécharge l'image testée.
+# CI/CD du frontend : test → build → image Docker → déploiement sur K3s → nettoyage.
+# Un échec à une étape bloque les suivantes. Le job deploy tourne sur le runner auto-hébergé du
+# cluster : il ne construit rien, il applique les manifestes de k8s/ avec l'image testée.
+# L'ancien déploiement avec Docker sur une VM est consultable au tag Git « tp4 ».
 name: CI/CD
 
 on:
@@ -134,146 +135,178 @@ jobs:
           echo "::notice title=Garde-fou::$message"
 
   deploy:
-    name: Déploiement sur la VM
+    name: Déploiement sur K3s
     needs: garde_fou
     if: needs.garde_fou.outputs.autorise == 'true'
-    runs-on: [self-hosted, vm-tp]
-    timeout-minutes: 15
+    runs-on: [self-hosted, k3s-ctrl]
+    timeout-minutes: 20
     permissions:
-      packages: read # télécharger l'image privée
+      contents: read
     env:
-      CONTENEUR: cloudguard-frontend
-      RESEAU: cloudguard-local_network
+      KUBECONFIG: /home/gh-runner/.kube/config # ServiceAccount ci-deployer, limité au namespace
+      NAMESPACE: cloudguard
+      APP: cloudguard-frontend
     steps:
-      # sudo -n : échoue tout de suite au lieu d'attendre un mot de passe.
-      - name: Télécharger l'image
-        env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: k8s/
+          sparse-checkout-cone-mode: false # sinon les fichiers de la racine sont aussi récupérés
+
+      # Image désignée par le SHA du commit, jamais par « latest » : on sait toujours quel code tourne.
+      - name: Préparer le manifeste
         run: |
-          printf '%s' "$GHCR_TOKEN" | sudo -n docker login "$REGISTRE" -u "$GITHUB_ACTOR" --password-stdin
-          sudo -n docker pull "$IMAGE:$GITHUB_SHA"
-
-      - name: Se déconnecter de GHCR
-        if: always()
-        run: sudo -n docker logout "$REGISTRE"
-
-      # L'ancien conteneur est arrêté et renommé, pas supprimé : en cas d'échec, il est remis en
-      # place à l'identique (image, variables, ports).
-      - name: Remplacer le conteneur
-        id: remplacement
-        # La page de connexion ne dépend pas du backend : une panne de l'API ne doit pas annuler le
-        # déploiement d'un frontend sain. Le relais /api est vérifié à l'étape suivante.
-        env:
-          URL_SANTE: http://127.0.0.1:3000/login
-        run: |
-          precedent="$CONTENEUR-precedent"
-          existe() { sudo -n docker container inspect "$1" > /dev/null 2>&1; }
-          attendre() {
-            local fin=$((SECONDS + 60))
-            until curl -fsS -o /dev/null --max-time 5 "$URL_SANTE" 2> /dev/null; do
-              if [ "$SECONDS" -ge "$fin" ]; then return 1; fi
-              sleep 2
-            done
-          }
-          remettre_precedent() {
-            if existe "$CONTENEUR"; then sudo -n docker rm -f "$CONTENEUR" > /dev/null; fi
-            sudo -n docker rename "$precedent" "$CONTENEUR"
-            sudo -n docker start "$CONTENEUR" > /dev/null
-          }
-
-          # Un job interrompu en plein remplacement a pu laisser l'ancien conteneur de côté.
-          if existe "$precedent"; then
-            echo "::warning::Déploiement précédent interrompu : retour à l'ancien conteneur."
-            remettre_precedent
-          fi
-
-          image_precedente=""
-          if existe "$CONTENEUR"; then
-            image_precedente="$(sudo -n docker inspect --format '{{.Config.Image}}' "$CONTENEUR")"
-          fi
-          echo "Image actuelle : ${image_precedente:-aucune}"
-          echo "image_precedente=$image_precedente" >> "$GITHUB_OUTPUT"
-
-          retour_arriere() {
-            local code=$?
-            trap - EXIT
-            if [ "$code" -eq 0 ]; then return; fi
-            set +e
-            echo "--- Derniers logs de $CONTENEUR"
-            sudo -n docker logs --tail 50 "$CONTENEUR"
-            if existe "$precedent"; then
-              remettre_precedent
-            elif [ -n "$image_precedente" ]; then
-              sudo -n docker start "$CONTENEUR" > /dev/null
-            else
-              sudo -n docker rm -f "$CONTENEUR" > /dev/null
-              echo "::error title=Déploiement en échec::Aucune version précédente à rétablir."
-              exit 1
-            fi
-            if attendre; then
-              echo "::error title=Déploiement en échec::Retour automatique à $image_precedente, qui répond."
-            else
-              echo "::error title=Déploiement en échec::Retour à $image_precedente, mais elle ne répond pas : intervenir sur la VM."
-            fi
+          sed -e "s#IMAGE_FRONTEND#$IMAGE:$GITHUB_SHA#" \
+            k8s/deployment.yml > "$RUNNER_TEMP/deployment.yml"
+          if grep -nE 'IMAGE_FRONTEND' "$RUNNER_TEMP/deployment.yml"; then
+            echo "::error::Un texte à remplacer est resté dans le manifeste."
             exit 1
-          }
-          trap retour_arriere EXIT
-          trap 'exit 130' INT TERM # job annulé : passe aussi par le retour arrière
-
-          if [ -n "$image_precedente" ]; then
-            sudo -n docker stop -t 10 "$CONTENEUR" > /dev/null
-            sudo -n docker rename "$CONTENEUR" "$precedent"
-          fi
-          sudo -n docker run -d --name "$CONTENEUR" --network "$RESEAU" --restart unless-stopped \
-              -p 127.0.0.1:3000:3000 \
-              "$IMAGE:$GITHUB_SHA"
-          attendre
-          if existe "$precedent"; then sudo -n docker rm "$precedent" > /dev/null; fi
-          echo "::notice title=Déployé::$IMAGE:$GITHUB_SHA répond sur $URL_SANTE"
-
-      - name: Vérifier le relais vers le backend
-        run: |
-          if ! curl -fsS -o /dev/null --max-time 10 http://127.0.0.1:3000/api/health; then
-            echo "::warning title=API injoignable::Le frontend est déployé, mais /api/health ne répond pas : vérifier cloudguard-backend."
           fi
 
-      # Uniquement les images GHCR de ce dépôt : celle en cours et la précédente sont gardées.
-      - name: Supprimer les anciennes images de ce dépôt
+      # Le jeton passe uniquement par l'environnement et l'entrée standard : printf est une commande
+      # interne de bash, il n'apparaît donc ni dans « ps », ni sur le disque, ni dans les logs.
+      # --server-side évite aussi que kubectl en garde une copie dans une annotation du Secret.
+      - name: Mettre à jour l'accès à GHCR
         env:
-          PRECEDENTE: ${{ steps.remplacement.outputs.image_precedente }}
+          GHCR_PULL_USER: ${{ secrets.GHCR_PULL_USER }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
         run: |
-          en_cours="$IMAGE:$GITHUB_SHA"
-          if [ "$PRECEDENTE" = "$en_cours" ]; then
-            echo "Même version redéployée : aucune image à supprimer."
-            exit 0
+          if [ -z "$GHCR_PULL_USER" ] || [ -z "$GHCR_PULL_TOKEN" ]; then
+            echo "::error::Secrets GHCR_PULL_USER ou GHCR_PULL_TOKEN absents. Rien n'a été modifié."
+            exit 1
           fi
-          sudo -n docker image ls --format '{{.Repository}}:{{.Tag}}' "$IMAGE" | while read -r image; do
-            case "$image" in
-              "$en_cours" | "$PRECEDENTE" | *":<none>") ;; # gardées, ou traitées à l'étape suivante
-              *) sudo -n docker image rm "$image" < /dev/null || echo "::warning::Image non supprimée : $image" ;;
-            esac
+          auth="$(printf '%s:%s' "$GHCR_PULL_USER" "$GHCR_PULL_TOKEN" | tr -d '\r\n' | base64 -w0)"
+          config="$(printf '{"auths":{"%s":{"auth":"%s"}}}' "$REGISTRE" "$auth" | base64 -w0)"
+          printf '%s\n' \
+            'apiVersion: v1' \
+            'kind: Secret' \
+            'type: kubernetes.io/dockerconfigjson' \
+            "metadata: {name: registry-frontend, namespace: $NAMESPACE}" \
+            "data: {.dockerconfigjson: $config}" |
+            kubectl apply --server-side --force-conflicts -f -
+
+      - name: Appliquer les manifestes
+        id: appliquer
+        run: |
+          image_avant="$(kubectl -n "$NAMESPACE" get deployment "$APP" --ignore-not-found \
+            -o jsonpath='{.spec.template.spec.containers[0].image}')"
+          # Dernière révision qui a un Pod disponible : c'est elle qu'on rétablira en cas d'échec.
+          # « La révision précédente » ne suffit pas si le déploiement d'avant avait lui-même échoué.
+          revision_stable="$(kubectl -n "$NAMESPACE" get replicasets -l "app=$APP" -o jsonpath='{range .items[*]}{.metadata.annotations.deployment\.kubernetes\.io/revision}{" "}{.status.availableReplicas}{"\n"}{end}' |
+            awk '$2 > 0 {print $1}' | sort -n | tail -n 1)"
+          echo "revision_stable=$revision_stable" >> "$GITHUB_OUTPUT"
+          echo "Image avant : ${image_avant:-aucune} (révision stable : ${revision_stable:-aucune})"
+
+          kubectl apply -f k8s/service.yml -f "$RUNNER_TEMP/deployment.yml"
+          # Une nouvelle image suffit à remplacer le Pod. Avec la même, il faut le demander.
+          if [ "$image_avant" = "$IMAGE:$GITHUB_SHA" ]; then
+            kubectl -n "$NAMESPACE" rollout restart "deployment/$APP"
+          fi
+
+      - name: Attendre le nouveau Pod
+        id: attendre
+        run: kubectl -n "$NAMESPACE" rollout status "deployment/$APP" --timeout=300s
+
+      - name: Diagnostiquer et revenir en arrière
+        if: failure() && steps.attendre.outcome == 'failure'
+        env:
+          REVISION_STABLE: ${{ steps.appliquer.outputs.revision_stable }}
+        run: |
+          set +e # tout afficher, même si une commande échoue
+          pod="$(kubectl -n "$NAMESPACE" get pods -l "app=$APP" \
+            --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].metadata.name}')"
+          echo "::group::Pod $pod"
+          kubectl -n "$NAMESPACE" describe pod "$pod"
+          echo "::endgroup::"
+          for conteneur in frontend; do
+            echo "::group::Logs : $conteneur"
+            kubectl -n "$NAMESPACE" logs "$pod" -c "$conteneur" --tail=100
+            echo "::endgroup::"
           done
+          echo "::group::Événements"
+          kubectl -n "$NAMESPACE" get events --sort-by=.lastTimestamp | tail -n 30
+          echo "::endgroup::"
 
-      - name: Supprimer les images non étiquetées
-        run: sudo -n docker image prune -f
+          if [ -z "$REVISION_STABLE" ]; then
+            message="Aucune version précédente disponible à rétablir."
+          elif kubectl -n "$NAMESPACE" rollout undo "deployment/$APP" --to-revision="$REVISION_STABLE" &&
+            kubectl -n "$NAMESPACE" rollout status "deployment/$APP" --timeout=120s; then
+            message="Retour automatique à la révision $REVISION_STABLE, qui fonctionne."
+          else
+            message="Le retour à la révision $REVISION_STABLE a échoué : intervenir sur le cluster."
+          fi
+          echo "::error title=Déploiement en échec::$message"
+          echo "**Déploiement en échec.** $message" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
 
-  cleanup:
-    name: Nettoyage GHCR
+      - name: Résumé
+        run: |
+          pod="$(kubectl -n "$NAMESPACE" get pods -l "app=$APP" \
+            --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].metadata.name}')"
+          lire() { kubectl -n "$NAMESPACE" get pod "$pod" -o jsonpath="$1"; }
+          {
+            echo "### $APP déployé"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image | \`$(lire '{.spec.containers[0].image}')\` |"
+            echo "| Digest exécuté | \`$(lire '{.status.containerStatuses[0].imageID}')\` |"
+            echo "| Pod | \`$pod\` |"
+            echo "| Nœud | \`$(lire '{.spec.nodeName}')\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Images à ne pas supprimer de GHCR. RISQUE : le cluster retélécharge l'image quand un Pod est recréé
+  # (imagePullPolicy: Always), change de nœud ou revient en arrière. Si elle a disparu de GHCR, le Pod
+  # reste en ImagePullBackOff : panne au prochain redémarrage, ou retour arrière impossible.
+  # On lit donc toutes les révisions gardées par le Deployment : l'actuelle, la précédente et les
+  # quelques plus anciennes (revisionHistoryLimit). Si le cluster ne répond pas, rien n'est supprimé.
+  images_en_service:
+    name: Images utilisées par le cluster
     needs: [docker_image, deploy]
     # Dès qu'une image a été publiée, même si le garde-fou a bloqué le déploiement.
     if: always() && needs.docker_image.result == 'success'
+    runs-on: [self-hosted, k3s-ctrl]
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      KUBECONFIG: /home/gh-runner/.kube/config
+    outputs:
+      tags: ${{ steps.lire.outputs.tags }}
+    steps:
+      - name: Lire les révisions du Deployment
+        id: lire
+        run: |
+          images="$(kubectl -n cloudguard get replicasets -l app=cloudguard-frontend \
+            -o jsonpath='{range .items[*]}{.spec.template.spec.containers[0].image}{"\n"}{end}')"
+          tags="$(printf '%s\n' "$images" | sed 's/.*://' | sort -u | tr '\n' ' ')"
+          echo "tags=[ ${tags}]" >> "$GITHUB_OUTPUT"
+          echo "Images utilisées par le cluster : $tags"
+
+  cleanup:
+    name: Nettoyage GHCR
+    needs: [docker_image, images_en_service]
+    if: always() && needs.images_en_service.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       packages: write
     steps:
-      - name: Garder les 3 dernières images
+      - name: Garder les 3 dernières images et celles du cluster
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAGS_EN_SERVICE: ${{ needs.images_en_service.outputs.tags }}
         run: |
+          # « [ ] » = aucune révision dans le cluster ; vide = liste non reçue, donc on ne supprime rien.
+          if [ -z "$TAGS_EN_SERVICE" ]; then
+            echo "::error::Images du cluster inconnues : aucune suppression."
+            exit 1
+          fi
           versions="/orgs/$GITHUB_REPOSITORY_OWNER/packages/container/cloudguard-frontend/versions"
-          anciennes="$(gh api "$versions?per_page=100" --jq 'sort_by(.created_at) | reverse | .[3:]
-            | map(select(.metadata.container.tags | index("latest") | not)) | .[].id')"
+          # shellcheck disable=SC2016 # $en_service est une variable de jq, pas de bash
+          anciennes="$(gh api "$versions?per_page=100" --jq '(env.TAGS_EN_SERVICE | split(" ")) as $en_service
+            | sort_by(.created_at) | reverse | .[3:]
+            | map(select(.metadata.container.tags | any(. == "latest" or IN($en_service[])) | not))
+            | .[].id')"
           for id in $anciennes; do
             echo "Suppression de la version $id"
             gh api --method DELETE "$versions/$id"
