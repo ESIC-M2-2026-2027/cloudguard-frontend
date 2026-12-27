@@ -43,6 +43,71 @@ jobs:
       - name: Tests unitaires
         run: npm test
 
+  # Bloque l'image, donc le déploiement, si une dépendance de production est vulnérable. L'analyse lit
+  # seulement package-lock.json : aucun paquet n'est installé avant la dernière étape.
+  dependances:
+    name: Dépendances vulnérables
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # npm audit échoue dès qu'il trouve une vulnérabilité, même mineure : ici on ne fait que le
+      # rapport, d'où « || true ». Un rapport illisible (registre npm en panne) arrête quand même le job.
+      - name: Établir le rapport
+        run: |
+          npm audit --omit=dev --json > audit-production.json || true
+          npm audit --json > audit-complet.json || true
+          compter() { jq -er ".metadata.vulnerabilities.$2" "$1"; }
+          {
+            echo "### Dépendances vulnérables"
+            echo ""
+            echo "| Sévérité | Production | Total (dev compris) |"
+            echo "|---|---:|---:|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for severite in critical high moderate low info total; do
+            if ! production="$(compter audit-production.json "$severite")" ||
+              ! complet="$(compter audit-complet.json "$severite")"; then
+              echo "::error::Rapport npm audit inexploitable (registre npm indisponible ?). Relancer le job."
+              exit 1
+            fi
+            echo "| $severite | $production | $complet |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Conserver le rapport détaillé
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-audit
+          path: audit-*.json
+          retention-days: 7
+
+      - name: Toutes les dépendances (non bloquant)
+        run: |
+          if ! npm audit; then
+            echo "::warning title=npm audit::Vulnérabilités dans les dépendances (dev compris) : voir le résumé du job."
+          fi
+
+      # Ces dépendances vont dans l'image. « high » correspond à un score CVSS de 7 ou plus.
+      - name: Dépendances de production (bloquant à partir de « high »)
+        run: npm audit --omit=dev --audit-level=high
+
+      # Vérifie que les paquets sont bien ceux signés par le registre npm. La commande lit les paquets
+      # installés : on les installe donc ici, sans exécuter leurs scripts. Non bloquant, car elle dépend
+      # aussi d'un service externe (Sigstore).
+      - name: Signatures des paquets (non bloquant)
+        run: |
+          if ! { npm ci --ignore-scripts --no-audit --no-fund && npm audit signatures; }; then
+            echo "::warning title=Signatures npm::Vérification impossible ou signature invalide : lire les logs de cette étape."
+          fi
+
   build:
     name: Build
     needs: test
@@ -61,7 +126,7 @@ jobs:
 
   docker_image:
     name: Image Docker
-    needs: build
+    needs: [build, dependances]
     # Aucune image publiée depuis une autre branche, même par un lancement manuel.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
