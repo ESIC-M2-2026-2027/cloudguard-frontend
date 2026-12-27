@@ -171,8 +171,8 @@ avec `feat:`, `fix:`, `chore:`, `docs:`, `test:` ou `ci:`. Exemple : `fix(api): 
 **Flux** :
 
 1. `feature/<sujet>` → PR vers `develop`.
-2. `develop` → PR vers `main`. **La fusion dans `main` déclenche le déploiement** sur la VM
-   (`.github/workflows/cicd.yml`).
+2. `develop` → PR vers `main`. **La fusion dans `main` déclenche le déploiement** sur le
+   cluster K3s (`.github/workflows/cicd.yml`, manifestes dans [k8s/](k8s/README.md)).
 
 **Relecture** : au moins une personne autre que l'auteur relit chaque PR, idéalement d'une autre
 spécialité (backend, frontend, infrastructure).

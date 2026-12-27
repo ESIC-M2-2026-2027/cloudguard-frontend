@@ -1,4 +1,4 @@
-# Déclare à actionlint le label du runner auto-hébergé de la VM.
+# Déclare à actionlint le label du runner auto-hébergé du cluster.
 self-hosted-runner:
   labels:
-    - vm-tp
+    - k3s-ctrl
