@@ -1,4 +1,4 @@
-# CI/CD du frontend : test → build → image Docker → déploiement sur K3s → nettoyage.
+# CI/CD du frontend : test → build → image Docker → scan → promotion → déploiement sur K3s → nettoyage.
 # Un échec à une étape bloque les suivantes. Le job deploy tourne sur le runner auto-hébergé du
 # cluster : il ne construit rien, il applique les manifestes de k8s/ avec l'image testée.
 # L'ancien déploiement avec Docker sur une VM est consultable au tag Git « tp4 ».
@@ -38,10 +38,75 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run lint
       - name: Tests unitaires
         run: npm test
+
+  # Bloque l'image, donc le déploiement, si une dépendance de production est vulnérable. L'analyse lit
+  # seulement package-lock.json : aucun paquet n'est installé avant la dernière étape.
+  dependances:
+    name: Dépendances vulnérables
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # npm audit échoue dès qu'il trouve une vulnérabilité, même mineure : ici on ne fait que le
+      # rapport, d'où « || true ». Un rapport illisible (registre npm en panne) arrête quand même le job.
+      - name: Établir le rapport
+        run: |
+          npm audit --omit=dev --json > audit-production.json || true
+          npm audit --json > audit-complet.json || true
+          compter() { jq -er ".metadata.vulnerabilities.$2" "$1"; }
+          {
+            echo "### Dépendances vulnérables"
+            echo ""
+            echo "| Sévérité | Production | Total (dev compris) |"
+            echo "|---|---:|---:|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for severite in critical high moderate low info total; do
+            if ! production="$(compter audit-production.json "$severite")" ||
+              ! complet="$(compter audit-complet.json "$severite")"; then
+              echo "::error::Rapport npm audit inexploitable (registre npm indisponible ?). Relancer le job."
+              exit 1
+            fi
+            echo "| $severite | $production | $complet |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Conserver le rapport détaillé
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-audit
+          path: audit-*.json
+          retention-days: 7
+
+      - name: Toutes les dépendances (non bloquant)
+        run: |
+          if ! npm audit; then
+            echo "::warning title=npm audit::Vulnérabilités dans les dépendances (dev compris) : voir le résumé du job."
+          fi
+
+      # Ces dépendances vont dans l'image. « high » correspond à un score CVSS de 7 ou plus.
+      - name: Dépendances de production (bloquant à partir de « high »)
+        run: npm audit --omit=dev --audit-level=high
+
+      # Vérifie que les paquets sont bien ceux signés par le registre npm. La commande lit les paquets
+      # installés : on les installe donc ici, sans exécuter leurs scripts. Non bloquant, car elle dépend
+      # aussi d'un service externe (Sigstore).
+      - name: Signatures des paquets (non bloquant)
+        run: |
+          if ! { npm ci --ignore-scripts --no-audit --no-fund && npm audit signatures; }; then
+            echo "::warning title=Signatures npm::Vérification impossible ou signature invalide : lire les logs de cette étape."
+          fi
 
   build:
     name: Build
@@ -56,12 +121,12 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run build
 
   docker_image:
     name: Image Docker
-    needs: build
+    needs: [build, dependances]
     # Aucune image publiée depuis une autre branche, même par un lancement manuel.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -84,9 +149,8 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
-          tags: |
-            ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:${{ github.sha }}
+          # Pas de « latest » ici : il est ajouté par le job promouvoir, après le scan.
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
           # Rattache le paquet à ce dépôt, et permet de retrouver le commit d'une image.
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
@@ -96,11 +160,143 @@ jobs:
           # Sans attestation, une publication = une seule version sur GHCR (voir le job cleanup).
           provenance: false
 
+  # Analyse l'image publiée, avant toute promotion : une image vulnérable n'est ni « latest », ni déployée.
+  trivy:
+    name: Scan de l'image (Trivy)
+    needs: docker_image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    env:
+      # Pour changer de version : reprendre l'empreinte de « Linux-64bit.tar.gz » dans le fichier
+      # trivy_<version>_checksums.txt de https://github.com/aquasecurity/trivy/releases
+      TRIVY_VERSION: 0.77.0
+      TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+      TRIVY_SKIP_VERSION_CHECK: true
+      TRIVY_DISABLE_TELEMETRY: true
+      TRIVY_QUIET: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # L'empreinte est écrite ici, pas téléchargée avec le binaire : une version remplacée après coup
+      # sur GitHub serait refusée.
+      - name: Installer Trivy
+        run: |
+          archive="$RUNNER_TEMP/trivy.tar.gz"
+          curl --proto '=https' -fsSL --retry 3 -o "$archive" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "$TRIVY_SHA256  $archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin" trivy
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # Une clé par jour : la base est renouvelée chaque jour, et Trivy la met à jour si elle est périmée.
+      - name: Date du jour
+        id: date
+        run: echo "jour=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - name: Cache de la base de vulnérabilités
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/trivy/db
+            ~/.cache/trivy/policy
+          key: trivy-${{ steps.date.outputs.jour }}
+          restore-keys: trivy-
+
+      - name: Connexion à GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login "$REGISTRE" -u "$GITHUB_ACTOR" --password-stdin
+
+      # Rapport complet : toutes les sévérités, SANS les exceptions de .trivyignore, pour que les
+      # risques acceptés restent visibles.
+      - name: Établir les rapports (non bloquant)
+        run: |
+          mkdir -p rapports
+          trivy image --scanners vuln,secret --ignorefile "" --format json \
+            --output rapports/image.json "$IMAGE:$GITHUB_SHA"
+          trivy config --ignorefile "" --format json --output rapports/config-dockerfile.json Dockerfile
+          trivy config --ignorefile "" --format json --output rapports/config-k8s.json k8s
+          for rapport in image config-dockerfile config-k8s; do
+            trivy convert --format sarif --output "rapports/$rapport.sarif" "rapports/$rapport.json"
+          done
+
+          vulnerabilites() { jq "[.Results[]?.Vulnerabilities[]? | select(.Severity == \"$1\") $2] | length" rapports/image.json; }
+          configurations() { jq -s "[.[].Results[]?.Misconfigurations[]? | select(.Severity == \"$1\")] | length" rapports/config-*.json; }
+          secrets="$(jq '[.Results[]?.Secrets[]?] | length' rapports/image.json)"
+          acceptees="$(grep -cE '^[A-Z]' .trivyignore || true)"
+          total=0
+          {
+            echo "### Scan Trivy de l'image"
+            echo ""
+            echo "| Sévérité | Vulnérabilités | dont corrigeables | Mauvaises configurations |"
+            echo "|---|---:|---:|---:|"
+            for severite in CRITICAL HIGH MEDIUM LOW UNKNOWN; do
+              v="$(vulnerabilites "$severite" "")"
+              c="$(configurations "$severite")"
+              total=$((total + v + c))
+              echo "| $severite | $v | $(vulnerabilites "$severite" '| select(.FixedVersion // "" != "")') | $c |"
+            done
+            echo ""
+            echo "Secrets trouvés dans l'image : **$secrets**. CVE acceptées dans \`.trivyignore\` : **$acceptees**."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$total" -gt 0 ]; then
+            echo "::warning title=Trivy::$total points relevés, toutes sévérités : voir le résumé et l'artefact « trivy »."
+          fi
+
+      - name: Conserver les rapports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy
+          path: rapports/
+          retention-days: 7
+
+      # Exceptions : uniquement les CVE listées une par une dans .trivyignore.
+      - name: Vulnérabilités HIGH et CRITICAL corrigeables (bloquant)
+        run: |
+          trivy image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            "$IMAGE:$GITHUB_SHA"
+
+      # À part, car le filtre de sévérité ci-dessus laisserait passer un secret jugé moins grave.
+      # Regarde aussi les variables d'environnement et l'historique de l'image.
+      - name: Secrets, quelle que soit la sévérité (bloquant)
+        run: |
+          trivy image --scanners secret --image-config-scanners secret --exit-code 1 "$IMAGE:$GITHUB_SHA"
+
+      - name: Se déconnecter de GHCR
+        if: always()
+        run: docker logout "$REGISTRE"
+
+  promouvoir:
+    name: Promotion en latest
+    needs: trivy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - name: Connexion à GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login "$REGISTRE" -u "$GITHUB_ACTOR" --password-stdin
+      # --prefer-index=false : ajoute le tag à l'image scannée elle-même. Par défaut, la commande crée
+      # une nouvelle image qui pointe vers elle : le job cleanup pourrait alors supprimer l'originale.
+      - name: Ajouter le tag latest à l'image scannée
+        run: docker buildx imagetools create --prefer-index=false --tag "$IMAGE:latest" "$IMAGE:$GITHUB_SHA"
+      - name: Se déconnecter de GHCR
+        if: always()
+        run: docker logout "$REGISTRE"
+
   # L'offre Free n'a ni protection de branche ni approbation de déploiement sur un dépôt privé :
   # ce contrôle empêche qu'un push direct sur main parte en production.
   garde_fou:
     name: Autorisation de déployer
-    needs: docker_image
+    needs: promouvoir
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
