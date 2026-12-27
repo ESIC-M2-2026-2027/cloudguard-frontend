@@ -157,5 +157,37 @@ Avec Docker Compose, la valeur vient de `.env`, sinon de `docker-compose.yml`
 
 ## Contribuer
 
-Voir [CONTRIBUTING.md](CONTRIBUTING.md) : branches `feature/*`, Pull Request obligatoire
-vers `main`, convention de commits (`feat:`, `fix:`, `docs:`...).
+**Branches** : créées depuis `develop`, une par sujet.
+
+| Préfixe | Usage |
+|---------|-------|
+| `feature/<sujet>` | nouvelle fonctionnalité |
+| `fix/<sujet>` | correction de bug |
+| `chore/<sujet>` | outillage, dépendances, configuration, documentation |
+
+**Commits et titres de PR** : [Conventional Commits](https://www.conventionalcommits.org/fr/v1.0.0/),
+avec `feat:`, `fix:`, `chore:`, `docs:`, `test:` ou `ci:`. Exemple : `fix(api): corriger le tri`.
+
+**Flux** :
+
+1. `feature/<sujet>` → PR vers `develop`.
+2. `develop` → PR vers `main`. **La fusion dans `main` déclenche le déploiement** sur la VM
+   (`.github/workflows/cicd.yml`).
+
+**Relecture** : au moins une personne autre que l'auteur relit chaque PR, idéalement d'une autre
+spécialité (backend, frontend, infrastructure).
+
+Détails et règles de sécurité : [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### Limites GitHub Free
+
+Sur un dépôt privé, l'offre Free n'applique ni la protection de branche, ni les checks obligatoires,
+ni les demandes de relecture automatiques de `CODEOWNERS`. GitHub n'empêche donc pas un push direct
+sur `main`, ni la fusion d'une PR sans relecture. Ce qui compense :
+
+- **Garde-fou du workflow** : après un push sur `main`, le déploiement n'a lieu que si le commit vient
+  d'une PR fusionnée dans `main`. Il bloque le déploiement, pas le push, et ne vérifie pas que la PR a
+  été relue. Un lancement manuel du workflow depuis `main` reste possible.
+- **Relecture demandée à la main** : choisir un relecteur dans chaque PR et cocher la case du modèle.
+  `.github/CODEOWNERS` indique qui solliciter ; il deviendra automatique si le dépôt passe en public ou
+  à une offre payante.

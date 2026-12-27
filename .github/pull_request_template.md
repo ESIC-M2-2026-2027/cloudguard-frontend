@@ -1,16 +1,17 @@
 ## Description
 
-<!-- Qu'est-ce qui change et pourquoi ? Lien vers la carte Trello. -->
+<!-- Quoi et pourquoi ? Lien vers la carte Trello. -->
 
-## Type de changement
+## Type
 
-- [ ] feat : nouvelle fonctionnalité
-- [ ] fix : correction de bug
-- [ ] docs / chore / refactor / test
+<!-- Garder un seul type, le même que dans le titre de la PR. -->
 
-## Vérifications
+feat / fix / chore / docs / test / ci
 
-- [ ] Le titre de la PR suit la convention de commits (`feat: ...`, `fix: ...`)
-- [ ] Ça tourne en local (`docker compose up --build`)
-- [ ] Aucun secret dans le code ni dans les commits
-- [ ] `.env.example` est à jour si j'ai ajouté une variable
+## Tests effectués
+
+<!-- Commandes lancées et résultat, ou « aucun » avec la raison. -->
+
+## Relecture
+
+- [ ] Relu par une autre personne que l'auteur

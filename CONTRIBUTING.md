@@ -2,25 +2,25 @@
 
 ## Branches
 
-- `main` est **protégée** : personne ne pousse directement dessus.
-- On travaille toujours sur une branche créée depuis `main` :
+- Personne ne pousse directement sur `main` ni sur `develop`. C'est une règle d'équipe : GitHub Free ne
+  l'impose pas sur un dépôt privé (voir le [README](README.md#limites-github-free)).
+- On travaille toujours sur une branche créée depuis `develop` :
 
 | Préfixe      | Usage                                  | Exemple                    |
 |--------------|----------------------------------------|----------------------------|
 | `feature/*`  | nouvelle fonctionnalité                | `feature/login-page`       |
 | `fix/*`      | correction de bug                      | `fix/cors-origin`          |
-| `docs/*`     | documentation seule                    | `docs/readme-setup`        |
-| `chore/*`    | outillage, dépendances, config         | `chore/update-deps`        |
+| `chore/*`    | outillage, dépendances, config, documentation         | `chore/update-deps`        |
 
 ```bash
-git switch main && git pull
+git switch develop && git pull
 git switch -c feature/ma-fonctionnalite
 # ... commits ...
 git push -u origin feature/ma-fonctionnalite
 ```
 
-Puis ouvrir une **Pull Request** vers `main`. Il faut **au moins 1 relecture approuvée**
-avant de fusionner.
+Puis ouvrir une **Pull Request** vers `develop`. Il faut **au moins 1 relecture approuvée**
+avant de fusionner. Une PR `develop` → `main` déclenche ensuite le déploiement.
 
 ## Convention de commits
 
